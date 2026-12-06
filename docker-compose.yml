@@ -1,0 +1,51 @@
+name: zero-drop-hub
+
+services:
+  hub:
+    build: ./hub
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/hub.db
+      N8N_BASE_URL: http://n8n:5678
+    volumes:
+      - hub_data:/data
+    ports:
+      - "${HUB_PORT:-8000}:8000"          # the ONLY public entry point (put a tunnel / reverse proxy in front)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-latest}   # pin a version once everything works
+    restart: unless-stopped
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      GENERIC_TIMEZONE: ${TZ:-UTC}
+      TZ: ${TZ:-UTC}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # workflows read $env.HUB_API_KEY
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      HUB_API_KEY: ${HUB_API_KEY}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    ports:
+      - "127.0.0.1:5678:5678"                 # editor + internal webhooks: localhost only, never public
+
+  mailpit:                                    # free local inbox so you can see sent emails without any SMTP account
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"                 # web UI
+      - "127.0.0.1:1025:1025"                 # SMTP
+
+volumes:
+  hub_data:
+  n8n_data:

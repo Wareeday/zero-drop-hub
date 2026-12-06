@@ -1,0 +1,305 @@
+{
+  "name": "01 CRM Lead Enrichment",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## CRM Lead Enrichment\nHub sends {event_id, classification, data:{email,name,company,message}}.\nEnriches the company website (SSRF-safe, via hub), saves a scored lead, pings Slack/email for hot leads (score >= 70).\n\n**Add your CRM here:** drop a HubSpot / Google Sheets / Airtable node after 'Save Lead'.",
+        "height": 190,
+        "width": 520
+      },
+      "id": "13e03c2d-2247-578d-bb6c-d955a0399eaf",
+      "name": "Note CRM Lead Enrichme",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-lead-enrichment",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f6e20c5a-1233-574f-8c38-204c330be057",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "0fb80024-f755-5304-b6f4-8dd3e7ea8912"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nconst d = b.data || {};\nconst m = String(d.email || d.Email || '').match(/[^\\s<>\"']+@[^\\s<>\"']+/);\nif (!m) { throw new Error('Lead payload has no valid email'); }\nconst email = m[0].toLowerCase();\nreturn [{ json: {\n  event_id: b.event_id,\n  email,\n  domain: email.split('@')[1],\n  name: d.name || d.full_name || '',\n  company: d.company || d.organization || '',\n  phone: d.phone || '',\n  website: d.website || '',\n  message: d.message || d.notes || '',\n  classification: b.classification || {}\n} }];"
+      },
+      "id": "a705c6b4-c0bd-54cf-9d56-a9848082e49e",
+      "name": "Normalize Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://hub:8000/internal/enrich-domain",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.HUB_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ domain: $json.domain }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "60ff0dfc-2607-5e3a-b592-a384b7881007",
+      "name": "Enrich Domain",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Normalize Lead').first().json;\nconst enr = $input.first().json || {};\nconst c = lead.classification || {};\nreturn [{ json: {\n  event_id: lead.event_id,\n  email: lead.email,\n  name: lead.name,\n  company: lead.company,\n  phone: lead.phone,\n  domain: lead.domain,\n  website: lead.website || (enr.reachable ? 'https://' + lead.domain : ''),\n  message: lead.message,\n  is_free_mail: !!enr.is_free_mail,\n  website_title: enr.website_title || '',\n  website_description: enr.website_description || '',\n  score: Number(c.score || 0),\n  intent: c.intent || '',\n  urgency: c.urgency || '',\n  summary: c.summary || ''\n} }];"
+      },
+      "id": "04497388-8c25-5336-bf2a-b7c70a403296",
+      "name": "Build Lead Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://hub:8000/internal/leads",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.HUB_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "0d2730ad-b478-541d-a639-61867d99e11f",
+      "name": "Save Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "22a2d825-dba8-5e60-ac57-ef004ef86f21",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "537048f0-3f62-52ef-96e3-6704b10f32bf",
+      "name": "Hot Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://hub:8000/internal/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.HUB_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: 'Hot lead: ' + $json.email, message: 'Score ' + $json.score + ' | ' + ($json.name || 'no name') + ' @ ' + ($json.company || $json.domain) + '\\n' + ($json.summary || ''), level: 'info' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "dadad651-eb64-50c2-a349-11451aad5382",
+      "name": "Notify Hot Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true, \"event_id\": \"{{ $('Normalize Lead').first().json.event_id }}\", \"hot\": true }",
+        "options": {}
+      },
+      "id": "c7bc9f4a-8420-5cd2-a210-aaeee9654cc4",
+      "name": "Respond Hot",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true, \"event_id\": \"{{ $('Normalize Lead').first().json.event_id }}\", \"hot\": false }",
+        "options": {}
+      },
+      "id": "ac343a87-238f-5810-a9ae-7a7617bd30fb",
+      "name": "Respond Normal",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        120
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead": {
+      "main": [
+        [
+          {
+            "node": "Enrich Domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrich Domain": {
+      "main": [
+        [
+          {
+            "node": "Build Lead Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Lead Record": {
+      "main": [
+        [
+          {
+            "node": "Save Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Lead": {
+      "main": [
+        [
+          {
+            "node": "Hot Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hot Lead?": {
+      "main": [
+        [
+          {
+            "node": "Notify Hot Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Normal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Hot Lead": {
+      "main": [
+        [
+          {
+            "node": "Respond Hot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [],
+  "pinData": {}
+}

@@ -1,0 +1,349 @@
+{
+  "name": "03 Automated Reply and Opt-Out",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated Reply + Opt-Out\nHub sends {classification.label, data:{from_email, from_name, subject, body}}.\nopt_out / not_interested / bounce  ->  suppression list (never emailed again).\ninterested / question  ->  drafted reply, queued for approval (set AUTO_SEND_REPLIES=true to send automatically).\nSuppression is re-checked inside the hub at send time, so no workflow mistake can email an opted-out address.",
+        "height": 210,
+        "width": 560
+      },
+      "id": "4ade1501-d445-54d6-b08e-42c5fb1ce08b",
+      "name": "Note Automated Reply +",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reply-optout",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "97e9c5f1-ed4d-5cd8-b987-f27665a7cb7b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "e0c6e695-f4f1-5c1b-9bbe-04a618ae1ef0"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nconst d = b.data || {};\nconst m = String(d.from_email || d.from || '').match(/[^\\s<>\"']+@[^\\s<>\"']+/);\nif (!m) { throw new Error('Reply payload needs from_email'); }\nconst c = b.classification || {};\nreturn [{ json: {\n  event_id: b.event_id,\n  email: m[0].toLowerCase(),\n  name: d.from_name || '',\n  subject: d.subject || '',\n  body: d.body || d.text || '',\n  label: c.label || 'other'\n} }];"
+      },
+      "id": "df55f22a-2deb-5c49-9bac-ba20f4c6be2a",
+      "name": "Parse Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "689bff2d-7ca3-5cdc-af97-9dd38b2f2e70",
+              "leftValue": "={{ ['opt_out','not_interested','bounce'].includes($json.label) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cbf05dc1-6d9b-54b4-8976-3a7e964811c4",
+      "name": "Stop Contacting?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://hub:8000/internal/suppress",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.HUB_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ email: $json.email, reason: $json.label, source: 'reply:' + $json.event_id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "235bc98a-26e1-5fde-9712-5d709d4fc3e3",
+      "name": "Add To Suppression List",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true, \"action\": \"suppressed\", \"reason\": \"{{ $('Parse Reply').first().json.label }}\" }",
+        "options": {}
+      },
+      "id": "df0ac27c-41ce-5823-8d40-b09460c217e8",
+      "name": "Respond Suppressed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a4e8685b-dbbe-5f78-a491-fe6ad22e22c4",
+              "leftValue": "={{ ['interested','question'].includes($json.label) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e2dd12c1-9f87-5728-8b28-75a365bf202b",
+      "name": "Needs Reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://hub:8000/internal/draft-reply",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.HUB_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ inbound_text: $json.body, label: $json.label, from_name: $json.name, subject: $json.subject }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "39e5e898-f714-524f-9f87-04b6c7bf6246",
+      "name": "Draft Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://hub:8000/internal/send-email",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.HUB_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $('Parse Reply').first().json.email, subject: $json.subject, body: $json.body, kind: 'reply', event_id: $('Parse Reply').first().json.event_id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "d568d69c-abbf-57c6-ac5a-9badc10277f7",
+      "name": "Queue Reply Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true, \"action\": \"reply_{{ $json.status }}\" }",
+        "options": {}
+      },
+      "id": "27c49e51-d317-5ecb-9724-e39df0c7fa6b",
+      "name": "Respond Replied",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true, \"action\": \"none\", \"label\": \"{{ $('Parse Reply').first().json.label }}\" }",
+        "options": {}
+      },
+      "id": "ae834973-9bdd-54ac-b5bd-c9f0f103969e",
+      "name": "Respond No Action",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Reply": {
+      "main": [
+        [
+          {
+            "node": "Stop Contacting?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop Contacting?": {
+      "main": [
+        [
+          {
+            "node": "Add To Suppression List",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Needs Reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add To Suppression List": {
+      "main": [
+        [
+          {
+            "node": "Respond Suppressed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Reply?": {
+      "main": [
+        [
+          {
+            "node": "Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond No Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Reply": {
+      "main": [
+        [
+          {
+            "node": "Queue Reply Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue Reply Email": {
+      "main": [
+        [
+          {
+            "node": "Respond Replied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [],
+  "pinData": {}
+}

@@ -1,0 +1,79 @@
+{
+  "name": "00 Error Alert to Hub",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Error Alert\nSet this as the **Error Workflow** (Workflow Settings) of workflows 01 to 03. Any crash then fires an instant Slack / email alert through the hub.",
+        "height": 130,
+        "width": 460
+      },
+      "id": "4402e260-507f-57df-993c-cc8a25207ee7",
+      "name": "Note Error Alert\nSet t",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -200
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "23de31c7-894c-54be-b9db-a87b1cd37b88",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://hub:8000/internal/n8n-error",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.HUB_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "79a8e523-a3c1-5c07-8de2-ea0671c78eec",
+      "name": "Send Alert To Hub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send Alert To Hub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [],
+  "pinData": {}
+}
