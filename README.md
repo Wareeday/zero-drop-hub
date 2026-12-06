@@ -132,4 +132,4 @@ Covers signature + replay, dedupe, retry/backoff, dead-letter + alert + replay, 
 - Delivery is at-least-once. The hub dedupes inbound events and the outbox dedupes mail, but n8n nodes you add (CRM writes etc.) should be idempotent or keyed on `event_id`.
 - Scanned PDFs without a text layer are rejected with a clear error (no OCR included).
 - The n8n workflow JSON was written against current n8n node versions (Webhook v2, HTTP Request v4.2, IF v2.2). If your n8n flags a node as outdated, open it once and re-save.
-# zero-drop-hub
+
